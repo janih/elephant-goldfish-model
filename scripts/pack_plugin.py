@@ -11,7 +11,7 @@ import tempfile
 import zipfile
 
 SHARED = (
-    "plugin.json", "LICENSE", "README.md",
+    "LICENSE", "README.md",
     "skills/*/SKILL.md", "skills/*/agents/openai.yaml",
     "skills/*/assets/*.svg", "skills/*/assets/*.png", "skills/*/references/*.md",
     "skills/*/references/*.json", "agents/*.md", "resources/*.md",
@@ -21,9 +21,21 @@ SHARED = (
     "assets/*.svg", "assets/*.png", "docs/assets/*.svg", "docs/assets/*.png",
 )
 HOST = {
-    "claude": (".claude-plugin/plugin.json", ".claude-plugin/icon.png",
-               ".claude-plugin/agents/*.md"),
-    "openai": (".codex-plugin/plugin.json",),
+    "claude": (".claude-plugin/plugin.json", "plugin.json",
+               ".claude-plugin/icon.png", ".claude-plugin/agents/*.md"),
+    "openai": (".codex-plugin/plugin.json", "plugin.json",),
+    # Vibe loads the manifest from the bundle root, and the portable root
+    # manifest omits $schema for omp, so the source manifest ships renamed.
+    "vibe": (".vibe-plugin/plugin.json", "docs/vibe.md"),
+}
+RENAMES = {
+    "vibe": {".vibe-plugin/plugin.json": "plugin.json"},
+}
+# Bundle paths that must ship for each target, including the root manifest.
+REQUIRED_MANIFEST = {
+    "claude": ("plugin.json", ".claude-plugin/plugin.json"),
+    "openai": ("plugin.json", ".codex-plugin/plugin.json"),
+    "vibe": ("plugin.json", "docs/vibe.md"),
 }
 SKILLS = (
     "egm-bootstrap", "egm-brainstorm", "egm-draft", "egm-drift-report",
@@ -35,7 +47,7 @@ OPENAI_FILES = tuple(
     for name in REQUIRED_SKILL_FILES
 )
 REQUIRED_SHARED = (
-    "plugin.json", "LICENSE", "README.md", "assets/icon.svg",
+    "LICENSE", "README.md", "assets/icon.svg",
     "docs/index.md", "docs/getting_started.md", "docs/harnesses.md",
     "docs/claude.md", "docs/codex.md", "docs/faq.md", "docs/privacy.md",
     "resources/README.md", "resources/execution_instructions.md",
@@ -77,6 +89,7 @@ def build(root: Path, target: str, output: Path) -> tuple[Path, Path]:
   if folder == root or root.is_relative_to(folder):
     raise ValueError("Output must not contain the source tree")
   sources = {}
+  renames = RENAMES.get(target, {})
   extra = OPENAI_FILES if target == "openai" else ()
   for pattern in SHARED + HOST[target] + extra:
     for path in root.glob(pattern):
@@ -87,16 +100,22 @@ def build(root: Path, target: str, output: Path) -> tuple[Path, Path]:
       if not path.resolve().is_relative_to(root):
         raise ValueError(f"Path outside source: {relative}")
       if path.is_file():
-        destination = relative.relative_to("openai") if pattern in extra else relative
+        if pattern in extra:
+          destination = relative.relative_to("openai")
+        else:
+          destination = Path(renames.get(relative.as_posix(), relative.as_posix()))
         if destination in sources and sources[destination] != path:
           raise ValueError(f"Duplicate bundle path: {destination}")
         sources[destination] = path
-  for name in REQUIRED_SHARED + (HOST[target][0],) + extra:
+  for name in REQUIRED_SHARED + REQUIRED_MANIFEST[target] + extra:
     destination = Path(name).relative_to("openai") if name in extra else Path(name)
     if destination not in sources:
       raise ValueError(f"Missing required file: {name}")
   manifest = require_object(
       json.loads((root / HOST[target][0]).read_text(encoding="utf-8")), HOST[target][0])
+  if target == "vibe" and manifest.get("$schema") != (
+      "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"):
+    raise ValueError("Vibe manifest must declare the agent-plugins 1.0.0 schema")
   portable = require_object(
       json.loads((root / "plugin.json").read_text(encoding="utf-8")), "plugin.json")
   extensions = require_object(portable.get("extensions", {}), "extensions")
@@ -125,7 +144,7 @@ def build(root: Path, target: str, output: Path) -> tuple[Path, Path]:
         if not interface.get(key):
           raise ValueError(f"Missing OpenAI interface reference: {key}")
         references.append(interface[key])
-  else:
+  elif target == "claude":
     references.append(manifest.get("icon", "./.claude-plugin/icon.png"))
   for reference in references:
     if not isinstance(reference, str):
