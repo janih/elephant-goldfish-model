@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir, access } from 'node:fs/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { repositoryLink, transformRepositoryMarkdown, remarkRepositoryLinks } from '../src/lib/repository-markdown.mjs';
 import { createMarkdownProcessor } from '@astrojs/markdown-remark';
 import { unified } from 'unified';
@@ -28,7 +29,7 @@ try {
   globalThis.fetch = originalFetch;
 }
 
-const source = new URL('../../skills/egm-draft/SKILL.md', import.meta.url).pathname;
+const source = fileURLToPath(new URL('../../skills/egm-draft/SKILL.md', import.meta.url));
 assert.equal(repositoryLink('../../docs/codex.md', source), 'https://github.com/google/elephant-goldfish-model/blob/main/docs/codex.md');
 assert.equal(repositoryLink('references/design_doc.md', source), 'https://github.com/google/elephant-goldfish-model/blob/main/skills/egm-draft/references/design_doc.md');
 for (const url of ['#section', '/guide', 'https://egm.dev', 'mailto:hello@example.com']) assert.equal(repositoryLink(url, source), url);
@@ -55,7 +56,18 @@ assert.equal(tree.children[1].value, '[Example](./example.md)');
 
 const fixture = '[Guide](../../docs/codex.md#verification)\n\n[Folder](../../docs/)\n\n![Inline](../../site/public/favicon.svg)\n\n![Reference][mark]\n\n[mark]: ../../site/public/favicon.svg';
 const htmlProcessor = await createMarkdownProcessor({ remarkPlugins: [remarkRepositoryLinks] });
-const rendered = await htmlProcessor.render(fixture, { fileURL: new URL(`file://${source}`) });
+const fileURL = pathToFileURL(source);
+const rendered = await htmlProcessor.render(fixture, { fileURL });
+// The build renders pages through this processor, so a rejection here fails the build.
+// The processor also logs the error. Mute that log so a passing run prints no stack trace.
+const originalError = console.error;
+console.error = () => {};
+try {
+  await assert.rejects(htmlProcessor.render('[Missing](missing-file.md)', { fileURL }), /ENOENT/,
+    'a missing relative repository target fails the site build');
+} finally {
+  console.error = originalError;
+}
 const markdownProcessor = unified().use(remarkParse).use(remarkGfm).use(remarkStringify);
 const fixtureTree = markdownProcessor.parse(fixture);
 transformRepositoryMarkdown(fixtureTree, source);
@@ -67,33 +79,72 @@ for (const output of [rendered.code, exported]) {
   assert.ok(!output.includes('blob/main/site/public/favicon.svg'));
 }
 
-const pages = ['install', 'guide', 'getting-started', 'workflow', 'skills', 'skills/egm-bootstrap', 'skills/egm-brainstorm', 'skills/egm-draft', 'skills/egm-drift-report', 'skills/egm-lite', 'skills/egm-resolve', 'skills/egm-review', 'skills/egm-review-loop'];
+async function markdownRoutes(directory, prefix = '') {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const routes = [];
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      routes.push(...await markdownRoutes(new URL(`${entry.name}/`, directory), `${prefix}${entry.name}/`));
+    } else if (entry.isFile() && entry.name.endsWith('.md')) {
+      routes.push(`${prefix}${entry.name.slice(0, -3)}`);
+    }
+  }
+  return routes;
+}
+
+const siteSource = new URL('../../docs/site/', import.meta.url);
+const pages = (await markdownRoutes(siteSource)).sort();
 const skillNames = (await readdir(new URL('../../skills/', import.meta.url), { withFileTypes: true }))
-  .filter(entry => entry.isDirectory()).map(entry => entry.name);
+  .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
+const skillPages = pages.filter(page => page.startsWith('skills/')).sort();
+assert.deepEqual(skillPages, skillNames.map(name => `skills/${name}`).sort(),
+  'Site skill routes must match shipped skills exactly');
+
+function assertKnownRoutes(content, sourceName) {
+  for (const [, target] of content.matchAll(/\[[^\]]+\]\((\/[^)\s]+)\)/g)) {
+    const route = target.split(/[?#]/, 1)[0].replace(/^\//, '');
+    if (!route || route.includes('.')) continue;
+    assert.ok(pages.includes(route), `${sourceName}: unavailable documentation route ${target}`);
+  }
+}
+assert.throws(
+  () => assertKnownRoutes('[Broken](/skills/nonexistent-route)', 'fixture.md'),
+  /fixture\.md: unavailable documentation route \/skills\/nonexistent-route/,
+  'an unavailable documentation route fails check:docs',
+);
+
 for (const name of skillNames) {
-  assert.ok(pages.includes(`skills/${name}`), `${name}: skill page in the checked routes`);
   const page = await readFile(new URL(`../../docs/site/skills/${name}.md`, import.meta.url), 'utf8');
   assert.ok(page.includes(`skills/${name}/SKILL.md`), `${name}: link to its own SKILL.md`);
 }
 for (const page of pages) {
   const html = await readFile(new URL(`../dist/${page}/index.html`, import.meta.url), 'utf8');
   const markdown = await readFile(new URL(`../dist/${page}.md`, import.meta.url), 'utf8');
+  const sourceMarkdown = await readFile(new URL(`../../docs/site/${page}.md`, import.meta.url), 'utf8');
   assert.equal((html.match(/<h1\b/g) ?? []).length, 1, `${page}: one page title`);
   assert.ok(html.includes('type="text/markdown"'), `${page}: discoverable Markdown`);
   assert.ok(markdown.startsWith('# '), `${page}: Markdown title`);
   assert.ok(!markdown.includes('<nav'), `${page}: no page chrome`);
+  assertKnownRoutes(sourceMarkdown, `docs/site/${page}.md`);
+  assertKnownRoutes(markdown, `dist/${page}.md`);
   for (const [, asset] of html.matchAll(/(?:href|src)="(\/_astro\/[^"?#]+)"/g)) {
     await access(new URL(`../dist${asset}`, import.meta.url));
   }
 }
 for (const file of ['llms.txt', 'llms-full.txt', 'llms-small.txt', 'pagefind/pagefind.js']) await access(new URL(`../dist/${file}`, import.meta.url));
+const sitemap = await readFile(new URL('../dist/sitemap.xml', import.meta.url), 'utf8');
+for (const page of pages) assert.ok(sitemap.includes(`<loc>https://egm.dev/${page}</loc>`), `${page}: listed in sitemap.xml`);
 const redirects = [['docs', 'guide'], ['docs/getting-started', 'getting-started'], ['docs/workflow', 'workflow'], ['docs/skills', 'skills'],
   ...pages.filter(page => page.startsWith('skills/')).map(page => [`docs/${page}`, page])];
 for (const [oldPath, target] of redirects) {
   const html = await readFile(new URL(`../dist/${oldPath}/index.html`, import.meta.url), 'utf8');
   assert.ok(html.includes(`content="0;url=/${target}"`), `${oldPath}: redirect target`);
 }
+const notFound = await readFile(new URL('../dist/404.html', import.meta.url), 'utf8');
+assert.match(notFound, /<h1\b[^>]*>Page not found<\/h1>/);
+assert.match(notFound, /Return to the home page/);
+assert.match(notFound, /Cookies management controls/);
 const full = await readFile(new URL('../dist/llms-full.txt', import.meta.url), 'utf8');
 assert.ok(full.includes('egm-review-loop'));
 assert.ok(full.includes('Getting started'));
-console.log('Documentation routes, Markdown exports, repository links, llms.txt and search index passed.');
+console.log('Documentation routes, Markdown exports, repository links, sitemap.xml, llms.txt and search index passed.');

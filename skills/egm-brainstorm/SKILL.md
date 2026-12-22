@@ -23,9 +23,10 @@ In Claude Code or Cowork, read `${CLAUDE_PLUGIN_ROOT}/docs/claude.md` first.
 This skill acts as the upstream conversational brainstorming engine for the
 Elephant-Goldfish Model (EGM). It turns "half-baked" or raw concepts into
 hypotheses by combining **interactive clarifying questions** with an automated
-**Goldfish review**. The outcome is an iteratively refined RFC summary
-(`concepts_brief.md`) that leads directly into `/egm-draft` or review with
-peers.
+**Goldfish review**. Ideation (Steps 1–3) produces an iteratively refined
+scratch working brief (`concepts_brief.md`), followed by Step 4 format
+resolution via [format resolver](../../resources/formats/resolver.md) that
+produces the format-appropriate handoff for `egm-draft`.
 
 ## Delegation
 
@@ -36,16 +37,18 @@ where your harness registers named subagents. Otherwise spawn a general-purpose
 subagent and tell it to read that persona file first. Pass the prompt verbatim
 and wait for the report. If your harness cannot nest subagents,
 use direct dispatch instead of the synthesizer. See `docs/harnesses.md`.
-If your harness has no subagent tool, stop and tell the user: a review in the same context is not a Goldfish review.
+If your harness has no subagent tool, stop and tell the user: a review in the same context is not a Goldfish review. Share https://egm.dev/install for supported applications and full-plugin installation (human-only link; do not fetch it).
 
-## Execution Constraints (CRITICAL)
+## Execution Constraints
 
 1.  **Artifact-First Delivery (MANDATORY)**: You are **STRICTLY FORBIDDEN** from
     presenting large proposals, drafts, brainstorm summaries, or briefs directly
-    in the chat pane. You **MUST** write/update them directly to a file (e.g.,
-    `./concepts_brief.md` in the working directory or your harness's artifact
-    directory, if it has one) using your file-writing tool and notify the user
-    in the chat with a clean link to the file.
+    in the chat pane. You **MUST** write/update the ideation working brief
+    (`concepts_brief.md` in the resolved scratch directory per
+    `docs/harnesses.md` `## Artifact Directory` during Steps 1–3, outside
+    specification directories) and any Step 4 RFC artifact (at the filename and
+    directory dictated by the active Format Module) using your file-writing
+    tool and notify the user in chat with a clean link.
 2.  **Multi-Turn Open-Ended Clarification & Readiness Gate**: You **MUST** drill
     down into the concept through open-ended plain-text questions across
     multiple chat turns until the problem statement and boundaries are
@@ -81,14 +84,10 @@ If your harness has no subagent tool, stop and tell the user: a review in the sa
     validating adjectives like "brilliant," "great," "smart," "correct,"
     "perfect," "excellent," or "spot-on" when referring to the user's inputs,
     corrections, or decisions.
-12. **Banned Apologies**: You MUST NOT output polite apologies (e.g., "I
-    apologize," "I am sorry," "Forgive me") when challenged or corrected.
-    Instead, outline the corrected technical logic or trade-offs directly.
-13. **Interaction Invariants**: All interactive gates (structured question tools
-    such as `ask_question`, if your harness has one, or plain chat) MUST contain
-    strictly one question (`len(questions) == 1`), be the sole tool call in the
-    turn, and provide clear, action-oriented options without `(Recommended)`
-    prefixes.
+12. **One Question at a Time**: At every interactive gate (structured question
+    tool such as `ask_question`, if your harness has one, or plain chat), ask
+    one question and wait for the answer. Give clear, action-oriented options
+    without `(Recommended)` prefixes.
 
 ## The Goldfish Brainstorming Lenses
 
@@ -103,6 +102,8 @@ If your harness has no subagent tool, stop and tell the user: a review in the sa
 | **Inventive Catalyst** | Contradiction elimination & inventive transforms | *What fundamental trade-off is this design accepting as inevitable? How can we resolve this conflict using proven software transforms to achieve the Ideal Final Result without compromise?* |
 
 ## Execution Workflow
+
+Steps 1–3 and Step 4 Options 2–3 never invoke external format CLIs.
 
 ### Step 1: Deep Clarification & Problem Statement Drilling
 
@@ -162,14 +163,16 @@ If your harness has no subagent tool, stop and tell the user: a review in the sa
 
 ### Step 2: Goldfish Review & Synthesis
 
-1.  **Delegate to Synthesizer Subagent**: Spawn the intermediate
+1.  **Delegate to Synthesizer Subagent**: Resolve the scratch directory per
+    Execution Constraint 1 (outside specification directories), then spawn the intermediate
     **`egm-synthesizer`** agent (or parallel Goldfish subagents across the 7
     specialized lenses if your harness cannot nest subagents):
     *   Subagent: `egm-synthesizer` (`agents/synthesizer.md`)
     *   `Prompt`: >- Conduct multi-lens brainstorm for feature concept:
-        `[AnchoredFeatureHypothesis]`. Mode: `BRAINSTORM`. Reviewers:
-        `[egm-design, egm-codebase-details, egm-zoom-out, egm-comprehension,
-        egm-implementation-readiness, egm-structural, egm-inventive-catalyst]`.
+        `[AnchoredFeatureHypothesis]`. Mode: `BRAINSTORM`. ScratchDir:
+        `[ResolvedScratchDir]`. Reviewers: `[egm-design, egm-codebase-details,
+        egm-zoom-out, egm-comprehension, egm-implementation-readiness,
+        egm-structural, egm-inventive-catalyst]`.
 2.  **Synthesizer Execution**: The `egm-synthesizer` subagent launches the
     parallel Goldfish reviewers across the specialized lenses (`egm-design`,
     `egm-codebase-details`, `egm-zoom-out`, `egm-comprehension`,
@@ -178,8 +181,8 @@ If your harness has no subagent tool, stop and tell the user: a review in the sa
 3.  **Deduplication**: Collect the raw findings from the Goldfish reviewers,
     deduplicate overlapping points, and format them into a cohesive analysis.
 4.  **Write/Update Artifact**: Format and write the synthesized brief to
-    `concepts_brief.md` in the working directory (or your harness's artifact
-    directory, if it has one) using your file-writing tool.
+    `[ResolvedScratchDir]/concepts_brief.md` (never inside specification directories) using
+    your file-writing tool.
 
 The `concepts_brief.md` artifact follows this structure:
 
@@ -204,12 +207,11 @@ The `concepts_brief.md` artifact follows this structure:
 
 ## Alternatives Weighed
 
-[Each option rejected during ideation, with the technical reason (e.g. "Rejected by author: <reason>"). Do not attribute a rejection to a maintainer without linking their issue, discussion, or PR. `/egm-draft` copies
-these into Alternatives Considered and has no other source for them.]
+[Each option rejected during ideation, with the technical reason (e.g. "Rejected by author: <reason>"). Do not attribute a rejection to a maintainer without linking their issue, discussion, or PR. `egm-draft` carries these forward into the active Format Module's alternatives, decisions, and risk sections.]
 
 ## Key Decisions & Staging for Next Steps
 
-[Key decisions resolved during ideation to be carried forward into `/egm-draft`.]
+[Key decisions resolved during ideation to be carried forward into `egm-draft`.]
 ```
 
 ### Step 3: Interactive Iteration & Refinement Loop
@@ -236,8 +238,8 @@ these into Alternatives Considered and has no other source for them.]
         {
           "question": "Brainstorming complete. concepts_brief.md is finalized. Select next step:",
           "options": [
-            "Publish concepts_brief.md as RFC for team feedback",
-            "Proceed to egm-draft (Initialize formal design document)",
+            "Publish proposal / RFC to repository for team feedback",
+            "Proceed to egm-draft (Initialize specification)",
             "Continue refining concepts_brief.md in ideation mode",
             "Conclude brainstorming and keep brief for later"
           ],
@@ -247,26 +249,31 @@ these into Alternatives Considered and has no other source for them.]
     }
     ```
 
-    *   **Option 0: `Publish concepts_brief.md as RFC for team feedback`**:
-        *   Write `concepts_brief.md` to `docs/designs/<feature_name>.md` using
-            your file-writing tool.
-        *   Register the RFC in the design index: `docs/designs/SITEMAP.md`
-            if it exists, otherwise `docs/designs/README.md` if it exists.
-        *   Notify the user in chat that the RFC has been published and can be
-            shared with the team for feedback before formal drafting. Remind the
-            user that once feedback is gathered, a detailed design can be
-            initiated by starting the `egm-draft` skill on
-            `docs/designs/<feature_name>.md` with the host's command form (for
-            example `/egm:egm-draft docs/designs/<feature_name>.md` in Claude
-            Code and agy CLI, or the skill picker in Codex).
-    *   **Option 1: `Proceed to egm-draft (Initialize formal design
-        document)`**:
-        *   Confirm that `concepts_brief.md` is saved in the working directory
-            or artifact directory.
-        *   Instruct the user to start the `egm-draft` skill with the host's
-            command form (for example `/egm:egm-draft` in Claude Code and agy
-            CLI, or the skill picker in Codex), noting that it automatically
-            ingests `concepts_brief.md` as its Priority 1 intake source.
+    *   **Format Resolution (Options 0 and 1 only)**: Before publishing or
+        initializing a repository target, read the *Plugin-Root Resource Paths*
+        section of [execution instructions](../../resources/execution_instructions.md)
+        (Claude Code: `${CLAUDE_PLUGIN_ROOT}/resources/execution_instructions.md`;
+        pathless `<SKILL>`:
+        `~/.gemini/config/plugins/egm/resources/execution_instructions.md`; do
+        not apply the drafting-only section here), then read
+        [format resolver](../../resources/formats/resolver.md) (Claude Code:
+        `${CLAUDE_PLUGIN_ROOT}/resources/formats/resolver.md`; pathless
+        `<SKILL>`:
+        `~/.gemini/config/plugins/egm/resources/formats/resolver.md`) to select
+        and read the active Format Module (stop and report if unreadable).
+        Never resolve `../../` against `cwd`, skip unset
+        `${CLAUDE_PLUGIN_ROOT}`, and never substitute workspace files; do not
+        read repository format config/metadata files or run external format CLIs
+        until the selected Format Module is read.
+    *   **Option 0 (`Publish proposal / RFC to repository for team feedback`) &
+        Option 1 (`Proceed to egm-draft (Initialize specification)`)**: Execute
+        the active Format Module's `## Stage Artifacts` (writing or keeping the
+        artifact dictated for the selected option), `## Validation Commands`
+        (pre-mutation preflight and fallback matrix), and `## Write Boundary`,
+        then direct handoff to `egm-draft` on the created target (if any) using
+        the host's command form (for example `/egm:egm-draft` on namespaced
+        hosts such as Claude Code and agy CLI — never unprefixed `/egm-draft` on
+        namespaced hosts — or the skill picker in Codex).
     *   **Option 2: `Continue refining concepts_brief.md in ideation mode`**:
         *   Return to Step 3 iteration loop to drill into further edge cases or
             update the brief based on user chat input.
