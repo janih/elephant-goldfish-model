@@ -256,7 +256,7 @@ In omp, `skill://` reads are confined to each skill's own folder and reject `..`
 builds a runtime folder whose root carries the native Agent Plugins 1.0
 manifest (`.vibe-plugin/plugin.json` in the repository), and Vibe's plugin
 discovery loads it from `~/.vibe/plugins/egm/` or a trusted project's
-`.vibe/plugins/egm/`. All eight skills ship and keep
+`.vibe/plugins/egm/`. All nine skills ship and keep
 `disable-model-invocation: true`, which Vibe honors: the skills stay in the
 slash menu but the model cannot load them through the `skill` tool. Offline
 packaging and manifest checks pass; end-to-end workflow fixtures, reviewer
@@ -265,7 +265,7 @@ isolation, and instruction-file exclusion are not yet verified. See the
 
 **pi (pi.dev)** has a working installation path. `pi install
 git:github.com/google/elephant-goldfish-model` loads the repository as a pi
-package and discovers all eight skills under `skills/`, and the `pi`
+package and discovers all nine skills under `skills/`, and the `pi`
 packaging target builds a runtime folder whose root carries the pi package
 manifest (`.pi-plugin/package.json` in the repository) declaring `pi.skills`.
 Skills keep `disable-model-invocation: true`, which Pi honors: they run only

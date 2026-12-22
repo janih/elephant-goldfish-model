@@ -12,7 +12,8 @@ from pack_plugin import build, require_object
 
 HOST_MANIFESTS = ("plugin.json", ".claude-plugin/plugin.json",
                   ".codex-plugin/plugin.json", ".cursor-plugin/plugin.json",
-                  ".plugin/plugin.json")
+                  ".plugin/plugin.json", ".vibe-plugin/plugin.json",
+                  ".pi-plugin/package.json")
 
 
 def tag_version(tag: str) -> str:

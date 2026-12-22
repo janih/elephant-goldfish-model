@@ -16,9 +16,9 @@ pi install git:github.com/google/elephant-goldfish-model
 
 Pi clones the repository and its package discovery loads every skill under
 `skills/`. Confirm the install with `pi list`, then start a new session
-(or run `/reload` in a running one) and check that the eight `egm-*`
-skills appear. The install is personal by default; add `--local` to record
-it in the project's `.pi/settings.json` instead, which Pi loads only
+(or run `/reload` in a running one) and check that the `egm` and eight
+`egm-*` skills appear. The install is personal by default; add `--local` to
+record it in the project's `.pi/settings.json` instead, which Pi loads only
 after you grant project trust. Update later with
 `pi update --extensions`. For a curated offline install, build the runtime
 bundle and install it from the local path:
